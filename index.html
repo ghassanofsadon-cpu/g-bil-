@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1d4e89">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>بصمتي</title>
+<style>
+:root{--bg:#f2f5fa;--card:#fff;--fg:#14233a;--mute:#566780;--line:#d3ddea;--accent:#1d4e89;--on:#fff;--warn:#b4232f}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1420;--card:#162033;--fg:#e6edf7;--mute:#9db0ca;--line:#2b3a55;--accent:#7db2f0;--on:#0b1626;--warn:#ff8b93;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:20px 16px;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;color:var(--accent);font-size:1.9rem}p{margin:0}.mute{color:var(--mute);font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+label{display:flex;flex-direction:column;gap:4px}
+input,select,button,a.btn{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:8px 12px;min-height:44px;min-width:0;text-align:center;text-decoration:none;cursor:pointer}
+button.primary,a.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:700}
+.big{font-size:2rem;font-weight:700;color:var(--accent)}.late{color:var(--warn)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row>*{flex:1}
+</style>
+</head>
+<body>
+<main>
+<header><h1>بصمتي</h1><p><strong>إعداد: غسان أبو تيم</strong></p></header>
+<section class="card" id="next" aria-live="polite"></section>
+<form class="card" id="form">
+<strong>أضف موعداً من الورقة</strong>
+<label>تاريخ البصمة<input type="date" id="date" required></label>
+<label>الساعة<input type="time" id="time" value="09:00" required></label>
+<label>التكرار<select id="rep"><option value="1">هذا الموعد فقط</option><option value="3">كل شهر، 3 أشهر</option><option value="6">كل شهر، 6 أشهر</option><option value="12">كل شهر، 12 شهراً</option></select></label>
+<button class="primary">إضافة</button>
+</form>
+<section id="list" style="display:flex;flex-direction:column;gap:10px"></section>
+<button id="all" hidden>تنزيل كل المواعيد كملف تقويم (.ics)</button>
+<section class="card"><strong>التنبيه</strong><button id="notify">تفعيل تنبيه التطبيق</button><p class="mute" id="nstate">يظهر عندما تفتح التطبيق وموعدك اليوم أو غداً. للتذكير والتطبيق مغلق استعمل «أضف إلى التقويم».</p></section>
+<section class="card"><strong>صورة ورقة المواعيد</strong><label>التقط صورة أو اختر من الهاتف<input type="file" id="photo" accept="image/*"></label><img id="paper" alt="ورقة المواعيد" style="max-width:100%;border-radius:9px" hidden><button id="delphoto" hidden>حذف الصورة</button></section>
+<section class="card"><strong>سجل البصمات</strong><div id="log"></div></section>
+<section class="card"><strong>النسخة الاحتياطية</strong><div class="row"><button id="export">حفظ نسخة</button></div><label>استرجاع نسخة محفوظة<input type="file" id="import" accept=".json,application/json"></label><p class="mute" id="bstate">الملف يحوي مواعيدك وصورة ورقتك، فلا ترسله لأحد لا تثق به.</p></section>
+<p class="mute">التنبيه يأتي من تقويم هاتفك، لذلك اضغط «أضف إلى التقويم» لكل موعد ثم احفظه. التاريخ المعتمد هو المكتوب في ورقتك أو ما تبلغك به الجهة الرسمية. هذا تطبيق شخصي وليس تطبيقاً حكومياً. المواعيد محفوظة على هاتفك فقط.</p>
+</main>
+<script>
+const $=i=>document.getElementById(i),KEY="basma-v1",pad=n=>String(n).padStart(2,"0");
+let items=[];try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+function save(){items.sort((a,b)=>(a.d+a.t).localeCompare(b.d+b.t));try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){alert("تعذر الحفظ على هذا المتصفح")}render()}
+const days=d=>{const[y,m,x]=d.split("-").map(Number),n=new Date();return Math.round((Date.UTC(y,m-1,x)-Date.UTC(n.getFullYear(),n.getMonth(),n.getDate()))/864e5)};
+const nice=d=>new Intl.DateTimeFormat("ar-u-nu-latn",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(d+"T00:00:00Z"));
+const left=n=>n<0?"فات الموعد":n===0?"اليوم!":n===1?"غداً":n===2?"بعد يومين":n<=10?"بعد "+n+" أيام":"بعد "+n+" يوماً";
+const stamp=(d,t)=>d.replace(/-/g,"")+"T"+t.replace(":","")+"00";
+const end=t=>{const[h,m]=t.split(":").map(Number);return pad(Math.min(h+1,23))+":"+pad(h>=23?59:m)};
+const gcal=i=>"https://calendar.google.com/calendar/render?action=TEMPLATE&ctz=Europe/Istanbul&text="+encodeURIComponent("موعد البصمة")+"&dates="+stamp(i.d,i.t)+"/"+stamp(i.d,end(i.t))+"&details="+encodeURIComponent("خذ الكملك وورقة المواعيد");
+function ics(){const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//basma//AR"];
+items.filter(i=>!i.done&&days(i.d)>=0).forEach(i=>{const u=new Date(i.d+"T"+i.t+":00+03:00"),z=x=>x.toISOString().replace(/[-:]|\.\d+/g,"");
+L.push("BEGIN:VEVENT","UID:"+i.id+"@basma","DTSTAMP:"+z(new Date()),"DTSTART:"+z(u),"DTEND:"+z(new Date(+u+36e5)),"SUMMARY:موعد البصمة");
+["-P1D","-PT2H"].forEach(a=>L.push("BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:موعد البصمة","TRIGGER:"+a,"END:VALARM"));L.push("END:VEVENT")});
+L.push("END:VCALENDAR");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([L.join("\r\n")],{type:"text/calendar"}));a.download="basma.ics";a.click()}
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function render(){
+const nx=$("next"),list=$("list");nx.textContent="";list.textContent="";
+const open=items.filter(i=>!i.done),n=open[0];
+if(!n)nx.append(el("p","mute","لا يوجد موعد قادم. أضف أول تاريخ من ورقتك."));
+else{const k=days(n.d);nx.append(el("p","mute","بصمتك القادمة"),el("div","big"+(k<=1?" late":""),left(k)),el("p",null,nice(n.d)+" — الساعة "+n.t));
+if(k<0)nx.append(el("p","late","إن لم تبصم، فراجع الجهة المسؤولة في أقرب وقت. وإن بصمت فاضغط «تمت»."))}
+open.forEach(i=>{const c=el("div","card");c.append(el("strong",null,nice(i.d)+" — "+i.t),el("p",!i.done&&days(i.d)<0?"late":"mute",left(days(i.d))));
+const r=el("div","row");if(days(i.d)>=0){const a=el("a","btn primary","أضف إلى التقويم");a.href=gcal(i);a.target="_blank";a.rel="noopener";r.append(a)}
+const d=el("button",null,"تمت");d.onclick=()=>{i.done=true;i.at=today();save()};
+const x=el("button",null,"حذف");x.onclick=()=>{if(x.dataset.ok){items=items.filter(v=>v!==i);save()}else{x.dataset.ok=1;x.textContent="تأكيد الحذف"}};
+r.append(d,x);c.append(r);list.append(c)});
+const log=$("log");log.textContent="";const done=items.filter(i=>i.done).reverse();
+if(!done.length)log.append(el("p","mute","عندما تضغط «تمت» يُسجل الموعد هنا."));
+done.forEach(i=>{const r=el("div","row");const u=el("button",null,"تراجع");u.style.flex="0";u.onclick=()=>{i.done=false;delete i.at;save()};r.append(el("p",null,"✓ موعد "+nice(i.d)+(i.at?"، سُجل في "+i.at:"")),u);log.append(r)});
+$("all").hidden=!open.some(i=>days(i.d)>=0)}
+$("form").onsubmit=e=>{e.preventDefault();const[y,m,d]=$("date").value.split("-").map(Number),t=$("time").value;
+for(let k=0;k<+$("rep").value;k++){const last=new Date(Date.UTC(y,m+k,0)).getUTCDate(),v=new Date(Date.UTC(y,m-1+k,Math.min(d,last))).toISOString().slice(0,10);
+if(!items.some(i=>i.d===v&&i.t===t))items.push({id:Date.now()+"-"+k,d:v,t,done:false})}save();$("date").value=""};
+$("all").onclick=ics;
+function today(){const n=new Date();return n.getFullYear()+"-"+pad(n.getMonth()+1)+"-"+pad(n.getDate())}
+const PK="basma-photo",get=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+function showPhoto(){const p=get(PK);$("paper").hidden=$("delphoto").hidden=!p;if(p)$("paper").src=p;else $("paper").removeAttribute("src")}
+$("photo").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const b=await createImageBitmap(f),k=Math.min(1,1600/Math.max(b.width,b.height)),c=document.createElement("canvas");c.width=b.width*k;c.height=b.height*k;c.getContext("2d").drawImage(b,0,0,c.width,c.height);localStorage.setItem(PK,c.toDataURL("image/jpeg",.8));showPhoto()}catch(x){alert("تعذر حفظ الصورة")}e.target.value=""};
+$("delphoto").onclick=e=>{const x=e.target;if(!x.dataset.ok){x.dataset.ok=1;x.textContent="تأكيد حذف الصورة";return}delete x.dataset.ok;x.textContent="حذف الصورة";try{localStorage.removeItem(PK)}catch(z){}showPhoto()};
+$("export").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({items,photo:get(PK)})],{type:"application/json"}));a.download="basma-backup-"+today()+".json";a.click();$("bstate").textContent="حُفظت النسخة في التنزيلات."};
+$("import").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const v=JSON.parse(await f.text());
+const good=v.items.filter(i=>/^\d{4}-\d\d-\d\d$/.test(i.d)&&/^\d\d:\d\d$/.test(i.t));
+good.forEach(i=>{if(!items.some(x=>x.d===i.d&&x.t===i.t))items.push(i)});
+if(typeof v.photo==="string"&&v.photo.startsWith("data:image/"))localStorage.setItem(PK,v.photo);
+save();showPhoto();$("bstate").textContent="تم الاسترجاع."}catch(x){$("bstate").textContent="هذا الملف ليس نسخة صالحة."}e.target.value=""};
+async function alertDue(){if(!("Notification" in window)||Notification.permission!=="granted")return;const n=items.find(i=>!i.done&&days(i.d)>=0&&days(i.d)<=1);if(!n)return;
+try{const r=await navigator.serviceWorker.ready;r.showNotification("موعد البصمة "+left(days(n.d)),{body:nice(n.d)+" — "+n.t,tag:"basma",icon:"icon-192.png",lang:"ar",dir:"rtl"})}catch(e){}}
+$("notify").onclick=async()=>{if(!("Notification" in window)){$("nstate").textContent="هذا المتصفح لا يدعم التنبيهات.";return}const p=await Notification.requestPermission();$("nstate").textContent=p==="granted"?"التنبيه مفعل. يظهر عند فتح التطبيق إذا كان الموعد اليوم أو غداً.":"لم يُسمح بالتنبيهات. فعّلها من إعدادات المتصفح.";alertDue()};
+showPhoto();alertDue();
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)render()});
+render();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
